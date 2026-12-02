@@ -78,8 +78,14 @@ Consequences:
   text; Qt uses `QTextDocument`. For line breaking, auto-shrink and exact line
   height the print preview is authoritative. The editor does load the same
   font files as the renderer, so the glyphs match.
-- **Barcodes are shown as placeholders on the canvas**; the real barcode is in
-  the print preview.
+- **Barcodes on the canvas are drawn by the renderer**: a document with only
+  that barcode, on a label the size of its frame, rendered and turned into
+  SVG (`/api/barcodes/preview.svg`, cached). So the canvas shows exactly what
+  Zint, libqrencode or the built-in backend print. A new drawing follows a
+  short pause after typing or resizing; until then the previous one stays.
+  A value taken from a merge field is drawn as written (`${name}`). Data the
+  barcode cannot hold (letters in an EAN) prints as nothing; the canvas says
+  so in the frame.
 - **The upstream CLI does not report every failure with an exit code.** For
   an unreadable project file `glabels-batch-qt` exits with 0 without writing a
   PDF. So the backend always checks for a valid PDF.

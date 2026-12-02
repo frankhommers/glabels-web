@@ -351,6 +351,7 @@ export const en = {
   'barcode.qrcodeLibqrencode': 'QR code (libqrencode)',
   'barcode.postnet': 'POSTNET (built-in)',
   'barcode.datamatrixBuiltin': 'DataMatrix (built-in)',
+  'barcode.cannotDraw': 'Data not valid for this barcode',
 
   // ---------------------------------------------------------- product picker
   'product.title': 'Select product',

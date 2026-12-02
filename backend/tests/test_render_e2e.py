@@ -264,3 +264,36 @@ def test_our_own_settings_and_line_breaks_reach_the_print(client):
     two_lines = client.get(f"/api/documents/{doc['id']}/label.png", params={"values": '{"address": "Main street 1\\nVillage"}', "dpi": 72})
     assert one_line.status_code == two_lines.status_code == 200
     assert one_line.content != two_lines.content
+
+
+def test_a_barcode_on_the_canvas_is_drawn_by_the_renderer(client):
+    """The editor shows what the renderer makes of a barcode: Zint's QR code
+    has no quiet zone, libqrencode's has, so both are really drawn."""
+    params = {"backend": "zint", "style": "qr", "data": "hello", "w": 72, "h": 72, "text": False}
+    zint = client.get("/api/barcodes/preview.svg", params=params)
+    assert zint.status_code == 200, zint.text
+    assert zint.headers["content-type"].startswith("image/svg+xml")
+    assert b"<svg" in zint.content and zint.content.count(b"<path") > 20
+
+    qrencode = client.get("/api/barcodes/preview.svg", params={**params, "backend": "qrencode", "style": "qrcode"})
+    assert qrencode.status_code == 200, qrencode.text
+    assert qrencode.content != zint.content
+
+    # Asked again, it comes from the cache, the same drawing.
+    again = client.get("/api/barcodes/preview.svg", params=params)
+    assert again.content == zint.content
+
+
+def test_a_barcode_preview_refuses_nonsense(client):
+    response = client.get(
+        "/api/barcodes/preview.svg", params={"style": "qr", "data": "x", "w": 0, "h": 72}
+    )
+    assert response.status_code == 422
+
+
+def test_a_barcode_that_cannot_hold_its_data_says_so(client):
+    response = client.get(
+        "/api/barcodes/preview.svg",
+        params={"backend": "zint", "style": "ean", "data": "hello", "w": 100, "h": 50},
+    )
+    assert response.status_code == 422

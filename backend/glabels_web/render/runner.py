@@ -253,6 +253,54 @@ class Renderer:
                 shutil.move(str(produced), output_path)
                 return output_path
 
+    async def vectorize(self, pdf_path: Path, output_path: Path) -> Path:
+        """Turn the first page of the PDF into an SVG, for a barcode on the
+        editor's canvas: sharp at every zoom, and exactly what was rendered."""
+        async with self._semaphore:
+            with tempfile.TemporaryDirectory(prefix="glw-vector-") as tmp:
+                work = Path(tmp)
+                shutil.copyfile(pdf_path, work / "input.pdf")
+                options = ["-svg", "-f", "1", "-l", "1"]
+                if image := self._settings.batch_docker_image:
+                    args = [
+                        "docker", "run", "--rm",
+                        "--network", "none",
+                        "--user", f"{os.getuid()}:{os.getgid()}",
+                        "-v", f"{work}:/work",
+                        "--entrypoint", "pdftocairo",
+                        image,
+                        *options,
+                        "/work/input.pdf",
+                        "/work/page.svg",
+                    ]
+                else:
+                    args = ["pdftocairo", *options, str(work / "input.pdf"), str(work / "page.svg")]
+                log.info("vectorize: %s", " ".join(args))
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    )
+                    _, stderr_b = await asyncio.wait_for(
+                        proc.communicate(), timeout=self._settings.render_timeout_seconds
+                    )
+                except asyncio.TimeoutError as exc:
+                    proc.kill()
+                    await proc.wait()
+                    raise RenderError("vectorizing took too long and was stopped") from exc
+                except FileNotFoundError as exc:
+                    raise RenderError(f"pdftocairo not found: {exc}") from exc
+
+                produced = work / "page.svg"
+                if proc.returncode != 0 or not produced.exists() or produced.stat().st_size == 0:
+                    raise RenderError(
+                        "the drawing could not be made",
+                        stderr=stderr_b.decode("utf-8", "replace"),
+                        returncode=proc.returncode,
+                    )
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(produced), output_path)
+                return output_path
+
     def _rasterize_command(
         self,
         work: Path,

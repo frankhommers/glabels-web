@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from . import __version__
 from .api import (
+    routes_barcodes,
     routes_documents,
     routes_files,
     routes_fonts,
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_documents.router)
     app.include_router(routes_lists.router)
     app.include_router(routes_fonts.router)
+    app.include_router(routes_barcodes.router)
     app.include_router(routes_files.router)
     app.include_router(routes_tables.router)
     app.include_router(routes_printers.router)

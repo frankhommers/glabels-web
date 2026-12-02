@@ -191,6 +191,30 @@ export const api = {
   },
 
   /** An image embedded in the document, for drawing it in the editor. */
+  /** A barcode as the renderer draws it, in its frame, as SVG. */
+  barcodePreviewUrl: (barcode: {
+    backend: string
+    style: string
+    data: string
+    w_pt: number
+    h_pt: number
+    show_text: boolean
+    checksum: boolean
+    color: string
+  }) => {
+    const query = new URLSearchParams({
+      backend: barcode.backend,
+      style: barcode.style,
+      data: barcode.data,
+      w: barcode.w_pt.toFixed(2),
+      h: barcode.h_pt.toFixed(2),
+      text: String(barcode.show_text),
+      checksum: String(barcode.checksum),
+      color: barcode.color,
+    })
+    return `/api/barcodes/preview.svg?${query}`
+  },
+
   embeddedFileUrl: (id: string, name: string) =>
     `/api/documents/${id}/embedded?name=${encodeURIComponent(name)}`,
 

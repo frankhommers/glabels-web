@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
-import type { DocumentDetail, DocumentObject, Markup, TextObject } from '../api/types'
+import type { BarcodeObject, DocumentDetail, DocumentObject, Markup, TextObject } from '../api/types'
 import { useT } from '../i18n'
 import { labelSize } from './label'
 import { boundsOf, cssColor, frameOf, isSized, isUpright, toLabelVector, toLocalVector } from './objects'
@@ -144,6 +144,88 @@ function SelectionFrame({
   )
 }
 
+/** A barcode as the renderer draws it (Zint, libqrencode or built in), so
+ *  the canvas shows what prints. Typing or resizing asks for a new drawing
+ *  after a short pause; until it is in, the previous one stays, at its own
+ *  size. While none is in yet, or the data cannot be drawn: a placeholder. */
+function BarcodeShape({ object }: { object: BarcodeObject }) {
+  const t = useT()
+  const color = object.color.field ? '#000000ff' : (object.color.color ?? '#000000ff')
+  const url = object.data
+    ? api.barcodePreviewUrl({ ...object, color: color.length === 7 ? `${color}ff` : color })
+    : null
+  const [shown, setShown] = useState<{ url: string; w: number; h: number } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!url) return
+    const size = { w: object.w_pt, h: object.h_pt }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      const image = new Image()
+      image.onload = () => {
+        if (cancelled) return
+        setShown({ url, ...size })
+        setFailed(null)
+      }
+      image.onerror = () => {
+        if (!cancelled) setFailed(url)
+      }
+      image.src = url
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+    // The size travels in the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url])
+
+  if (url && failed === url) {
+    return (
+      <g>
+        <rect width={object.w_pt} height={object.h_pt} fill="#fdf0f0" stroke="#c44" strokeDasharray="3 2" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
+        <text x={object.w_pt / 2} y={object.h_pt / 2} dominantBaseline="middle" textAnchor="middle" fontSize={Math.max(4, Math.min(8, object.h_pt / 3))} fill="#a33">
+          {t('barcode.cannotDraw')}
+        </text>
+      </g>
+    )
+  }
+  if (url && shown) {
+    return (
+      <g>
+        <rect width={object.w_pt} height={object.h_pt} fill="none" stroke="#c8c8c8" strokeDasharray="3 2" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
+        <image href={shown.url} width={shown.w} height={shown.h} preserveAspectRatio="none" />
+      </g>
+    )
+  }
+  return <BarcodePlaceholder object={object} />
+}
+
+/** Stand-in bars where no drawing of the barcode is (yet) available. */
+function BarcodePlaceholder({ object }: { object: BarcodeObject }) {
+  return (
+    <g>
+      <rect width={object.w_pt} height={object.h_pt} fill="#f4f4f4" stroke="#9a9a9a" strokeDasharray="3 2" strokeWidth={0.5} />
+      {Array.from({ length: 28 }, (_, index) => (
+        <rect
+          key={index}
+          x={4 + index * ((object.w_pt - 8) / 28)}
+          y={4}
+          width={((object.w_pt - 8) / 28) * (index % 3 === 0 ? 0.7 : 0.35)}
+          height={Math.max(0, object.h_pt - (object.show_text ? 14 : 8))}
+          fill={cssColor(object.color)}
+        />
+      ))}
+      {object.show_text ? (
+        <text x={object.w_pt / 2} y={object.h_pt - 3} textAnchor="middle" fontSize={7} fill="#333">
+          {object.data}
+        </text>
+      ) : null}
+    </g>
+  )
+}
+
 function transformOf(object: DocumentObject): string {
   const [a0, a1, a2, a3, a4, a5] = object.affine
   const matrix = `matrix(${a0} ${a1} ${a2} ${a3} ${a4} ${a5})`
@@ -257,26 +339,7 @@ function ObjectShape({ object, docId }: { object: DocumentObject; docId: string 
       )
     }
     case 'barcode':
-      return (
-        <g>
-          <rect width={object.w_pt} height={object.h_pt} fill="#f4f4f4" stroke="#9a9a9a" strokeDasharray="3 2" strokeWidth={0.5} />
-          {Array.from({ length: 28 }, (_, index) => (
-            <rect
-              key={index}
-              x={4 + index * ((object.w_pt - 8) / 28)}
-              y={4}
-              width={((object.w_pt - 8) / 28) * (index % 3 === 0 ? 0.7 : 0.35)}
-              height={object.h_pt - (object.show_text ? 14 : 8)}
-              fill={cssColor(object.color)}
-            />
-          ))}
-          {object.show_text ? (
-            <text x={object.w_pt / 2} y={object.h_pt - 3} textAnchor="middle" fontSize={7} fill="#333">
-              {object.data}
-            </text>
-          ) : null}
-        </g>
-      )
+      return <BarcodeShape object={object} />
     case 'image':
       // An embedded image is drawn stretched over its frame, as gLabels does.
       // One taken from a merge field differs per record: a placeholder.

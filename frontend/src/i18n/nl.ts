@@ -347,6 +347,7 @@ export const nl: Messages = {
   'barcode.qrcodeLibqrencode': 'QR-code (libqrencode)',
   'barcode.postnet': 'POSTNET (ingebouwd)',
   'barcode.datamatrixBuiltin': 'DataMatrix (ingebouwd)',
+  'barcode.cannotDraw': 'Gegevens passen niet in deze barcode',
   // ---------------------------------------------------------- product picker
   'product.title': 'Selecteer product',
   'product.search': 'Zoeken:',
