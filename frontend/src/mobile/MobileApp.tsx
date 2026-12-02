@@ -139,8 +139,9 @@ function textObjects(objects: DocumentObject[]): TextObject[] {
 }
 
 /** Text objects with the same text are one field: a cable flag carries its
- *  text twice, and typing it once should do. Grouped by the text as loaded,
- *  so typing does not pull a group apart. */
+ *  text twice, and typing it once should do. Grouped once, by the text as
+ *  the label is opened, so typing does not pull a group apart, and two
+ *  fields that are given the same text stay two fields. */
 function sameTextGroups(texts: string[]): number[][] {
   const groups = new Map<string, number[]>()
   texts.forEach((text, index) => {
@@ -308,7 +309,11 @@ function LabelScreen({ id, onBack }: { id: string; onBack: () => void }) {
           setDetail(loaded)
           const loadedTexts = textObjects(loaded.content.objects).map((object) => object.lines.join('\n'))
           setTexts(loadedTexts)
-          setGroups(sameTextGroups(loadedTexts))
+          // The fields stay as they were when the label was opened; only a
+          // label that gained or lost text objects meanwhile is grouped anew.
+          setGroups((current) =>
+            current.flat().length === loadedTexts.length ? current : sameTextGroups(loadedTexts),
+          )
           setFontsOf(textObjects(loaded.content.objects))
         })
         .catch(() => undefined)
