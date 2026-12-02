@@ -66,6 +66,11 @@ Consequences:
   different than on a desktop *with* GNU Barcode.
 - An empty backend (`backend=""`) means the built-in backend. We leave that
   value alone; "filling it in" would change the barcode.
+- Earlier versions of this editor wrote four barcode ids upstream does not
+  know (`zint`/`qrcode`, `zint`/`datamatrix`, `zint`/`ean-13` and
+  `libqrencode`/`qrcode`), which printed as a Code 39. These exact pairs are
+  read as the ids that were meant (`qr`, `dmtx`, `ean`, `qrencode`), also when
+  rendering. No desktop app writes them; every other id is left alone.
 
 ## Known differences and pitfalls
 

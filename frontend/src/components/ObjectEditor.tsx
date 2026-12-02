@@ -11,14 +11,17 @@ import { useT, type MessageKey } from '../i18n'
 import { ColorPicker } from './ColorPicker'
 import { FieldLines } from './FieldLines'
 
+/** Backend and style ids exactly as upstream registers them
+ *  (backends/barcode/Backends.cpp). An id it does not know is drawn as its
+ *  default style, a Code 39, without any error. */
 const BARCODE_STYLES: { backend: string; style: string; label: MessageKey }[] = [
   { backend: 'zint', style: 'code128', label: 'barcode.code128' },
   { backend: 'zint', style: 'code39', label: 'barcode.code39' },
-  { backend: 'zint', style: 'ean-13', label: 'barcode.ean13' },
+  { backend: 'zint', style: 'ean', label: 'barcode.ean13' },
   { backend: 'zint', style: 'upc-a', label: 'barcode.upca' },
-  { backend: 'zint', style: 'qrcode', label: 'barcode.qrcode' },
-  { backend: 'zint', style: 'datamatrix', label: 'barcode.datamatrix' },
-  { backend: 'libqrencode', style: 'qrcode', label: 'barcode.qrcodeLibqrencode' },
+  { backend: 'zint', style: 'qr', label: 'barcode.qrcode' },
+  { backend: 'zint', style: 'dmtx', label: 'barcode.datamatrix' },
+  { backend: 'qrencode', style: 'qrcode', label: 'barcode.qrcodeLibqrencode' },
   { backend: '', style: 'postnet', label: 'barcode.postnet' },
   { backend: '', style: 'datamatrix', label: 'barcode.datamatrixBuiltin' },
 ]

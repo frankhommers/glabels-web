@@ -15,11 +15,25 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..documents import Document
 from ..settings import Settings
+from ..xml_safe import XmlError
 
 log = logging.getLogger(__name__)
 
 PDF_MAGIC = b"%PDF-"
+
+
+def _copy_document(source: Path, target: Path) -> None:
+    """Copy the document for the renderer, with barcode ids an earlier
+    version of the editor wrote wrongly put right (see ``Document``);
+    otherwise byte for byte."""
+    raw = source.read_bytes()
+    try:
+        doc = Document.from_bytes(raw)
+    except (XmlError, ValueError):
+        doc = None
+    target.write_bytes(doc.to_bytes() if doc is not None and doc.repaired_barcodes else raw)
 
 
 class RenderError(RuntimeError):
@@ -105,7 +119,7 @@ class Renderer:
             work = Path(tmp)
             job_input = work / "document.glabels"
             job_output = work / "output.pdf"
-            shutil.copyfile(document_path, job_input)
+            _copy_document(document_path, job_input)
 
             merge_name: str | None = None
             if request.merge_source is not None:

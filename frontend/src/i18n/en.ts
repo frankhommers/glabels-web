@@ -344,7 +344,7 @@ export const en = {
   // ----------------------------------------------------------------- barcodes
   'barcode.code128': 'Code 128',
   'barcode.code39': 'Code 39',
-  'barcode.ean13': 'EAN-13',
+  'barcode.ean13': 'EAN',
   'barcode.upca': 'UPC-A',
   'barcode.qrcode': 'QR code',
   'barcode.datamatrix': 'DataMatrix',

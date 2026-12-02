@@ -167,3 +167,30 @@ def test_alignment_like_gLabels_Qt(align, valign, expected):
     written = {"left": "left", "center": "hcenter", "right": "right"}[expected[0]]
     assert node.get("align") == written
     assert node.get("valign") == {"top": "top", "center": "vcenter", "bottom": "bottom"}[expected[1]]
+
+
+@pytest.mark.parametrize(
+    ("wrong", "right"),
+    [
+        (("zint", "qrcode"), ("zint", "qr")),
+        (("zint", "datamatrix"), ("zint", "dmtx")),
+        (("zint", "ean-13"), ("zint", "ean")),
+        (("libqrencode", "qrcode"), ("qrencode", "qrcode")),
+    ],
+)
+def test_wrong_barcode_ids_from_the_editor_are_put_right(fixtures_dir, wrong, right):
+    raw = (fixtures_dir / "simple-code39.glabels").read_bytes()
+    raw = raw.replace(b'backend="" style="code39"', f'backend="{wrong[0]}" style="{wrong[1]}"'.encode())
+    doc = Document.from_bytes(raw)
+    assert doc.repaired_barcodes == 1
+    barcode = next(obj for obj in doc.content().objects if obj.type == "barcode")
+    assert (barcode.backend, barcode.style) == right
+    node = etree.fromstring(doc.to_bytes()).find(".//Object-barcode")
+    assert (node.get("backend"), node.get("style")) == right
+
+
+def test_valid_barcode_ids_are_left_alone(fixtures_dir):
+    doc = Document.from_bytes((fixtures_dir / "simple-code39.glabels").read_bytes())
+    assert doc.repaired_barcodes == 0
+    barcode = next(obj for obj in doc.content().objects if obj.type == "barcode")
+    assert (barcode.backend, barcode.style) == ("", "code39")

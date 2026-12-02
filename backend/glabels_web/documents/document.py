@@ -141,6 +141,18 @@ _H_ALIGN_WRITE = {"left": "left", "center": "hcenter", "right": "right"}
 _V_ALIGN_WRITE = {"top": "top", "center": "vcenter", "bottom": "bottom"}
 
 
+# Barcode ids an earlier version of this editor wrote, which upstream does not
+# know: it draws them as its default style, a Code 39, without an error. No
+# desktop app writes them, so they are read as what was chosen in the editor.
+# The ids upstream does know are in backends/barcode/Backends.cpp.
+_WRONG_BARCODE_IDS = {
+    ("zint", "qrcode"): ("zint", "qr"),
+    ("zint", "datamatrix"): ("zint", "dmtx"),
+    ("zint", "ean-13"): ("zint", "ean"),
+    ("libqrencode", "qrcode"): ("qrencode", "qrcode"),
+}
+
+
 # Our own settings in a .glabels file (see Document.field_lines).
 WEB_NAMESPACE = "https://github.com/frankhommers/glabels-web/ns/1"
 
@@ -158,6 +170,18 @@ class Document:
         # our own storage.
         self._object_ids: list[str] = list(object_ids or [])
         self._check_version()
+        self.repaired_barcodes = self._repair_barcode_ids()
+
+    def _repair_barcode_ids(self) -> int:
+        """Put right the barcode ids in ``_WRONG_BARCODE_IDS``; how many."""
+        repaired = 0
+        for node in self._root.iter("Object-barcode"):
+            right = _WRONG_BARCODE_IDS.get((node.get("backend") or "", node.get("style") or ""))
+            if right is not None:
+                node.set("backend", right[0])
+                node.set("style", right[1])
+                repaired += 1
+        return repaired
 
     # ------------------------------------------------------------- reading
     @classmethod
