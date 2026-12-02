@@ -3,13 +3,14 @@ import { api } from '../api/client'
 import type { DocumentDetail, DocumentObject, Markup, TextObject } from '../api/types'
 import { useT } from '../i18n'
 import { labelSize } from './label'
-import { boundsOf, cssColor, isSized } from './objects'
+import { boundsOf, cssColor, frameOf, isSized, isUpright, toLabelVector, toLocalVector } from './objects'
 import { layoutText, useFontsVersion } from './textLayout'
 import { TextEditor } from './TextEditor'
 
 type Drag =
   | { kind: 'move'; startX: number; startY: number; origin: DocumentObject[] }
-  | { kind: 'resize'; handle: Handle; startX: number; startY: number; origin: DocumentObject[] }
+  /** `dir`: which way the grabbed handle points, on the label (-1, 0 or 1). */
+  | { kind: 'resize'; dir: { x: number; y: number }; startX: number; startY: number; origin: DocumentObject[] }
   | { kind: 'marquee'; startX: number; startY: number; x: number; y: number }
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
@@ -72,6 +73,75 @@ function HitArea({ object, zoom }: { object: DocumentObject; zoom: number }) {
     )
   }
   return null
+}
+
+/** The resize cursor for a handle pointing (dx, dy) on the label. */
+function cursorFor(dx: number, dy: number): string {
+  const angle = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 180
+  if (angle < 22.5 || angle >= 157.5) return 'ew-resize'
+  if (angle < 67.5) return 'nwse-resize'
+  if (angle < 112.5) return 'ns-resize'
+  return 'nesw-resize'
+}
+
+/** The outline and handles of one selected object, drawn in its own frame
+ *  so they turn and flip with it, as in the desktop app. */
+function SelectionFrame({
+  object,
+  zoom,
+  withHandles,
+  onHandleDown,
+}: {
+  object: DocumentObject
+  zoom: number
+  withHandles: boolean
+  onHandleDown: (event: React.PointerEvent, dir: { x: number; y: number }) => void
+}) {
+  const frame = frameOf(object)
+  const handles =
+    object.type === 'line'
+      ? [{ id: 'end', fx: 1, fy: 1 }]
+      : HANDLES
+  return (
+    <g transform={transformOf(object)}>
+      {object.type === 'line' ? null : (
+        <rect
+          pointerEvents="none"
+          x={Math.min(0, frame.w)}
+          y={Math.min(0, frame.h)}
+          width={Math.abs(frame.w)}
+          height={Math.abs(frame.h)}
+          fill="none"
+          stroke="#1668c1"
+          strokeDasharray="3 2"
+          strokeWidth={0.6}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      {withHandles
+        ? handles.map((handle) => {
+            // Which way this handle points on the label, for the drag and the cursor.
+            const local = { x: handle.fx * 2 - 1, y: handle.fy * 2 - 1 }
+            const onLabel = toLabelVector(object, local.x, local.y)
+            return (
+              <rect
+                key={handle.id}
+                x={frame.w * handle.fx - 3 / zoom}
+                y={frame.h * handle.fy - 3 / zoom}
+                width={6 / zoom}
+                height={6 / zoom}
+                fill="#ffffff"
+                stroke="#1668c1"
+                strokeWidth={0.5}
+                vectorEffect="non-scaling-stroke"
+                style={{ cursor: object.type === 'line' ? 'crosshair' : cursorFor(onLabel.x, onLabel.y) }}
+                onPointerDown={(event) => onHandleDown(event, onLabel)}
+              />
+            )
+          })
+        : null}
+    </g>
+  )
 }
 
 function transformOf(object: DocumentObject): string {
@@ -260,8 +330,12 @@ export function LabelCanvas(props: CanvasProps) {
     [objects, selection],
   )
 
+  // One object is outlined in its own frame, so the outline turns with it;
+  // several get one box around all of them as they are drawn.
+  const single = selected.length === 1 ? selected[0] : null
+
   const selectionBounds = useMemo(() => {
-    if (selected.length === 0) return null
+    if (selected.length < 2) return null
     const boxes = selected.map(boundsOf)
     const x = Math.min(...boxes.map((b) => b.x))
     const y = Math.min(...boxes.map((b) => b.y))
@@ -311,10 +385,10 @@ export function LabelCanvas(props: CanvasProps) {
     ;(event.target as Element).setPointerCapture?.(event.pointerId)
   }
 
-  const startResize = (event: React.PointerEvent, handle: Handle) => {
+  const startResize = (event: React.PointerEvent, dir: { x: number; y: number }) => {
     event.stopPropagation()
     const point = pointAt(event)
-    setDrag({ kind: 'resize', handle, startX: point.x, startY: point.y, origin: objects })
+    setDrag({ kind: 'resize', dir, startX: point.x, startY: point.y, origin: objects })
     ;(event.target as Element).setPointerCapture?.(event.pointerId)
   }
 
@@ -340,31 +414,44 @@ export function LabelCanvas(props: CanvasProps) {
       return
     }
 
-    const handle = drag.handle
     props.onObjectsPreview(
       drag.origin.map((object) => {
         if (!object.id || !selection.includes(object.id)) return object
+        // Work in the object's own frame: a handle and the pointer's travel
+        // on the label become a side and a distance of the unturned object.
+        const upright = isUpright(object)
+        const along = toLocalVector(object, drag.dir.x, drag.dir.y)
+        const hx = Math.abs(along.x) < 0.5 ? 0 : Math.sign(along.x)
+        const hy = Math.abs(along.y) < 0.5 ? 0 : Math.sign(along.y)
+        const local = toLocalVector(object, dx, dy)
+        const fit = (value: number) => (upright ? snapValue(value) : value)
+
         if (object.type === 'line') {
-          if (handle === 'se' || handle === 'e' || handle === 's') {
-            return { ...object, dx_pt: object.dx_pt + dx, dy_pt: object.dy_pt + dy }
-          }
+          if (hx > 0 || hy > 0) return { ...object, dx_pt: object.dx_pt + local.x, dy_pt: object.dy_pt + local.y }
           return object
         }
         if (!isSized(object)) return object
 
         let { x_pt, y_pt, w_pt, h_pt } = object
-        if (handle.includes('w')) {
+        // Moving the near side moves the frame's origin, which lies on the
+        // label along the object's own axes.
+        let shiftX = 0
+        let shiftY = 0
+        if (hx < 0) {
           const right = x_pt + w_pt
-          x_pt = snapValue(x_pt + dx)
-          w_pt = right - x_pt
+          shiftX = upright ? fit(x_pt + local.x) - x_pt : local.x
+          w_pt = upright ? right - (x_pt + shiftX) : w_pt - shiftX
         }
-        if (handle.includes('n')) {
+        if (hy < 0) {
           const bottom = y_pt + h_pt
-          y_pt = snapValue(y_pt + dy)
-          h_pt = bottom - y_pt
+          shiftY = upright ? fit(y_pt + local.y) - y_pt : local.y
+          h_pt = upright ? bottom - (y_pt + shiftY) : h_pt - shiftY
         }
-        if (handle.includes('e')) w_pt = snapValue(w_pt + dx)
-        if (handle.includes('s')) h_pt = snapValue(h_pt + dy)
+        if (hx > 0) w_pt = fit(w_pt + local.x)
+        if (hy > 0) h_pt = fit(h_pt + local.y)
+        const shift = toLabelVector(object, shiftX, shiftY)
+        x_pt += shift.x
+        y_pt += shift.y
 
         if (object.lock_aspect_ratio && object.w_pt > 0 && object.h_pt > 0) {
           const ratio = object.h_pt / object.w_pt
@@ -469,6 +556,15 @@ export function LabelCanvas(props: CanvasProps) {
         </g>
       ))}
 
+      {single ? (
+        <SelectionFrame
+          object={single}
+          zoom={zoom}
+          withHandles={single.type !== 'unsupported'}
+          onHandleDown={startResize}
+        />
+      ) : null}
+
       {selectionBounds ? (
         <g pointerEvents="none">
           <rect
@@ -498,7 +594,7 @@ export function LabelCanvas(props: CanvasProps) {
               stroke="#1668c1"
               strokeWidth={0.5}
               style={{ cursor: handle.cursor }}
-              onPointerDown={(event) => startResize(event, handle.id)}
+              onPointerDown={(event) => startResize(event, { x: handle.fx * 2 - 1, y: handle.fy * 2 - 1 })}
             />
           ))}
         </g>

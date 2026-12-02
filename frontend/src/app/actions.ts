@@ -8,7 +8,7 @@ import { api } from '../api/client'
 import type { DocumentObject, TextObject } from '../api/types'
 import type { Session } from './session'
 import { labelSize } from '../editor/label'
-import { createObject } from '../editor/objects'
+import { boundsOf, createObject } from '../editor/objects'
 import { isPictureFile, isSvgText, preparePicture, PictureError } from '../editor/pictures'
 import { lineMetrics, measureLine, pixelSize, TEXT_MARGIN_PT } from '../editor/textLayout'
 
@@ -266,32 +266,29 @@ export function createActions(session: Session) {
   const align = (mode: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => {
     const chosen = editable(session)
     if (chosen.length === 0) return
-    const boxes = chosen.map((object) => ({
-      object,
-      w: 'w_pt' in object ? object.w_pt : object.type === 'line' ? Math.abs(object.dx_pt) : 0,
-      h: 'h_pt' in object ? object.h_pt : object.type === 'line' ? Math.abs(object.dy_pt) : 0,
-    }))
-    const left = Math.min(...boxes.map((item) => item.object.x_pt))
-    const right = Math.max(...boxes.map((item) => item.object.x_pt + item.w))
-    const top = Math.min(...boxes.map((item) => item.object.y_pt))
-    const bottom = Math.max(...boxes.map((item) => item.object.y_pt + item.h))
+    // Align what is drawn, so a rotated object lines up by its visible edges.
+    const boxes = chosen.map((object) => ({ object, box: boundsOf(object) }))
+    const left = Math.min(...boxes.map((item) => item.box.x))
+    const right = Math.max(...boxes.map((item) => item.box.x + item.box.w))
+    const top = Math.min(...boxes.map((item) => item.box.y))
+    const bottom = Math.max(...boxes.map((item) => item.box.y + item.box.h))
 
     transform((object) => {
-      const box = boxes.find((item) => item.object === object)
+      const box = boxes.find((item) => item.object === object)?.box
       if (!box) return object
       switch (mode) {
         case 'left':
-          return { ...object, x_pt: left }
+          return { ...object, x_pt: object.x_pt + left - box.x }
         case 'right':
-          return { ...object, x_pt: right - box.w }
+          return { ...object, x_pt: object.x_pt + right - (box.x + box.w) }
         case 'hcenter':
-          return { ...object, x_pt: (left + right) / 2 - box.w / 2 }
+          return { ...object, x_pt: object.x_pt + (left + right) / 2 - (box.x + box.w / 2) }
         case 'top':
-          return { ...object, y_pt: top }
+          return { ...object, y_pt: object.y_pt + top - box.y }
         case 'bottom':
-          return { ...object, y_pt: bottom - box.h }
+          return { ...object, y_pt: object.y_pt + bottom - (box.y + box.h) }
         case 'vcenter':
-          return { ...object, y_pt: (top + bottom) / 2 - box.h / 2 }
+          return { ...object, y_pt: object.y_pt + (top + bottom) / 2 - (box.y + box.h / 2) }
       }
     })
   }
@@ -299,13 +296,12 @@ export function createActions(session: Session) {
   const centerOnLabel = (axis: 'horizontal' | 'vertical' | 'both') => {
     const detail = session.detail
     if (!detail) return
+    const label = labelSize(detail)
     transform((object) => {
-      const w = 'w_pt' in object ? object.w_pt : object.type === 'line' ? object.dx_pt : 0
-      const h = 'h_pt' in object ? object.h_pt : object.type === 'line' ? object.dy_pt : 0
+      const box = boundsOf(object)
       const next = { ...object }
-      const label = labelSize(detail)
-      if (axis !== 'vertical') next.x_pt = (label.w - w) / 2
-      if (axis !== 'horizontal') next.y_pt = (label.h - h) / 2
+      if (axis !== 'vertical') next.x_pt = object.x_pt + (label.w - box.w) / 2 - box.x
+      if (axis !== 'horizontal') next.y_pt = object.y_pt + (label.h - box.h) / 2 - box.y
       return next
     })
   }

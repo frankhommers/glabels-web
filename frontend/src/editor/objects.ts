@@ -88,17 +88,55 @@ export function isSized(
   return 'w_pt' in object
 }
 
-/** Bounding box in label coordinates, ignoring the affine matrix. */
+/** Is the object's matrix the identity (not rotated, flipped or moved)? */
+export function isUpright(object: DocumentObject): boolean {
+  const [a0, a1, a2, a3, a4, a5] = object.affine
+  return a0 === 1 && a1 === 0 && a2 === 0 && a3 === 1 && a4 === 0 && a5 === 0
+}
+
+/** A point in the object's own frame, in label coordinates: the object is
+ *  drawn as `translate(x, y) matrix(affine)`. */
+export function toLabel(object: DocumentObject, px: number, py: number) {
+  const [a0, a1, a2, a3, a4, a5] = object.affine
+  return { x: object.x_pt + a0 * px + a2 * py + a4, y: object.y_pt + a1 * px + a3 * py + a5 }
+}
+
+/** A direction (or distance) on the label, in the object's own frame. */
+export function toLocalVector(object: DocumentObject, dx: number, dy: number) {
+  const [a0, a1, a2, a3] = object.affine
+  const det = a0 * a3 - a1 * a2
+  if (Math.abs(det) < 1e-9) return { x: dx, y: dy }
+  return { x: (a3 * dx - a2 * dy) / det, y: (-a1 * dx + a0 * dy) / det }
+}
+
+/** A direction in the object's own frame, on the label. */
+export function toLabelVector(object: DocumentObject, dx: number, dy: number) {
+  const [a0, a1, a2, a3] = object.affine
+  return { x: a0 * dx + a2 * dy, y: a1 * dx + a3 * dy }
+}
+
+/** The object's frame in its own coordinates (a line: from start to end). */
+export function frameOf(object: DocumentObject) {
+  if (object.type === 'line') return { x: 0, y: 0, w: object.dx_pt, h: object.dy_pt }
+  if (isSized(object)) return { x: 0, y: 0, w: object.w_pt, h: object.h_pt }
+  return { x: 0, y: 0, w: 0, h: 0 }
+}
+
+/** Bounding box in label coordinates of the object as it is drawn, so with
+ *  its matrix (rotation, flip) applied. */
 export function boundsOf(object: DocumentObject) {
-  if (object.type === 'line') {
-    const x = Math.min(object.x_pt, object.x_pt + object.dx_pt)
-    const y = Math.min(object.y_pt, object.y_pt + object.dy_pt)
-    return { x, y, w: Math.abs(object.dx_pt), h: Math.abs(object.dy_pt) }
-  }
-  if (isSized(object)) {
-    return { x: object.x_pt, y: object.y_pt, w: object.w_pt, h: object.h_pt }
-  }
-  return { x: object.x_pt, y: object.y_pt, w: 0, h: 0 }
+  const frame = frameOf(object)
+  const corners = [
+    toLabel(object, 0, 0),
+    toLabel(object, frame.w, 0),
+    toLabel(object, 0, frame.h),
+    toLabel(object, frame.w, frame.h),
+  ]
+  const x = Math.min(...corners.map((c) => c.x))
+  const y = Math.min(...corners.map((c) => c.y))
+  const right = Math.max(...corners.map((c) => c.x))
+  const bottom = Math.max(...corners.map((c) => c.y))
+  return { x, y, w: right - x, h: bottom - y }
 }
 
 export function cssColor(spec: { color?: string | null; field?: string | null } | undefined): string {
