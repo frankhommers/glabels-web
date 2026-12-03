@@ -311,7 +311,7 @@ export const nl: Messages = {
   'objectEditor.barcodeFromFile': '{style} ({backend}) — uit het bestand',
   'objectEditor.barcodeBuiltin': 'ingebouwd',
   'objectEditor.barcodeHint':
-    'Het werkvlak toont een plaatsaanduiding. De echte barcode staat in het afdrukvoorbeeld, gemaakt door dezelfde renderer als de afdruk.',
+    'Het werkvlak toont de barcode zoals hij wordt afgedrukt, met de velden ingevuld uit de eerste regel.',
   'objectEditor.file': 'Bestand',
   'objectEditor.noSource': 'geen bron',
   'objectEditor.embedded': 'In dit document opgeslagen.',

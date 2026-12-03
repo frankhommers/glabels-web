@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { BarcodeObject, DocumentDetail, DocumentObject, Markup, TextObject } from '../api/types'
 import { useT } from '../i18n'
+import { fillFields } from './fields'
 import { labelSize } from './label'
 import { boundsOf, cssColor, frameOf, isSized, isUpright, toLabelVector, toLocalVector } from './objects'
 import { layoutText, useFontsVersion } from './textLayout'
@@ -148,11 +149,14 @@ function SelectionFrame({
  *  the canvas shows what prints. Typing or resizing asks for a new drawing
  *  after a short pause; until it is in, the previous one stays, at its own
  *  size. While none is in yet, or the data cannot be drawn: a placeholder. */
-function BarcodeShape({ object }: { object: BarcodeObject }) {
+function BarcodeShape({ object, fields }: { object: BarcodeObject; fields: Record<string, string> }) {
   const t = useT()
   const color = object.color.field ? '#000000ff' : (object.color.color ?? '#000000ff')
-  const url = object.data
-    ? api.barcodePreviewUrl({ ...object, color: color.length === 7 ? `${color}ff` : color })
+  // The barcode is rendered on its own, without the merge source: fields
+  // are filled in here, with the first record, as on the first label.
+  const data = fillFields(object.data, fields)
+  const url = data
+    ? api.barcodePreviewUrl({ ...object, data, color: color.length === 7 ? `${color}ff` : color })
     : null
   const [shown, setShown] = useState<{ url: string; w: number; h: number } | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -226,6 +230,36 @@ function BarcodePlaceholder({ object }: { object: BarcodeObject }) {
   )
 }
 
+/** What ${name} stands for on the first label: the variables' starting
+ *  values and the first record of the merge source, read again when another
+ *  source is chosen or the document is saved. */
+function useFieldValues(doc: DocumentDetail): Record<string, string> {
+  const [record, setRecord] = useState<Record<string, string>>({})
+  const hasMerge = Boolean(doc.merge?.type && doc.merge.type !== 'None')
+  const source = `${doc.merge?.type ?? ''}|${doc.merge?.source_path ?? ''}`
+  useEffect(() => {
+    if (!hasMerge) return
+    let current = true
+    api
+      .mergePreview(doc.id)
+      .then((preview) => {
+        if (current) setRecord(preview.records[0] ?? {})
+      })
+      .catch(() => {
+        if (current) setRecord({})
+      })
+    return () => {
+      current = false
+    }
+  }, [doc.id, hasMerge, source])
+  const variables = doc.variables
+  return useMemo(() => {
+    const values: Record<string, string> = {}
+    for (const variable of variables) values[variable.name] = variable.value
+    return hasMerge ? { ...values, ...record } : values
+  }, [variables, record, hasMerge])
+}
+
 function transformOf(object: DocumentObject): string {
   const [a0, a1, a2, a3, a4, a5] = object.affine
   const matrix = `matrix(${a0} ${a1} ${a2} ${a3} ${a4} ${a5})`
@@ -274,7 +308,15 @@ function LabelOutline({ document: doc }: { document: DocumentDetail }) {
   return <rect x={0} y={0} width={w} height={h} rx={doc.label_round_pt || 0} ry={doc.label_round_pt || 0} {...style} />
 }
 
-function ObjectShape({ object, docId }: { object: DocumentObject; docId: string }) {
+function ObjectShape({
+  object,
+  docId,
+  fields,
+}: {
+  object: DocumentObject
+  docId: string
+  fields: Record<string, string>
+}) {
   const t = useT()
   // Text is measured with the label's fonts; measure again once they are in.
   useFontsVersion()
@@ -339,7 +381,7 @@ function ObjectShape({ object, docId }: { object: DocumentObject; docId: string 
       )
     }
     case 'barcode':
-      return <BarcodeShape object={object} />
+      return <BarcodeShape object={object} fields={fields} />
     case 'image':
       // An embedded image is drawn stretched over its frame, as gLabels does.
       // One taken from a merge field differs per record: a placeholder.
@@ -377,6 +419,7 @@ export function LabelCanvas(props: CanvasProps) {
   const { document: doc, objects, selection, zoom, showGrid, showMarkup, snap, gridPt } = props
   const svgRef = useRef<SVGSVGElement | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
+  const fields = useFieldValues(doc)
 
   const { w: width, h: height } = labelSize(doc)
   // The label itself (shape and markup) lies in the direction of the product
@@ -614,7 +657,7 @@ export function LabelCanvas(props: CanvasProps) {
           <HitArea object={object} zoom={zoom} />
           {/* While typing, the text field shows the text instead. */}
           <g opacity={editingObject?.id === object.id ? 0 : 1}>
-            <ObjectShape object={object} docId={doc.id} />
+            <ObjectShape object={object} docId={doc.id} fields={fields} />
           </g>
         </g>
       ))}

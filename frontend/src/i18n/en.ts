@@ -315,7 +315,7 @@ export const en = {
   'objectEditor.barcodeFromFile': '{style} ({backend}) — from the file',
   'objectEditor.barcodeBuiltin': 'built-in',
   'objectEditor.barcodeHint':
-    'The canvas shows a placeholder. The real barcode appears in the print preview, produced by the same renderer as the printout.',
+    'The canvas shows the barcode as it prints, with fields filled in from the first record.',
   'objectEditor.file': 'File',
   'objectEditor.noSource': 'no source',
   'objectEditor.embedded': 'Stored in this document.',
